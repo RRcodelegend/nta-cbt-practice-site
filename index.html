@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CBT practice hall</title>
+<meta name="claude:search" content="A mock computer-based test for IAT, JEE Main and NEET practice. Upload a question paper PDF, choose 2 h, 2 h 30 min or 3 h, and answer in an NTA-style exam screen with a question palette, mark for review and an on-screen scientific calculator like the TCS iON one. Shows the score after you add an answer key. Unofficial.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 1. Set up -->
+<main id="setup" class="screen">
+  <header class="top">
+    <div><h1>CBT practice hall</h1><p>Sit your own question paper on an NTA-style exam screen.</p></div>
+    <button type="button" class="ghost" id="tryCalc">Open calculator</button>
+  </header>
+  <div class="resume" id="resume" hidden><p id="resumeText"></p><span><button type="button" class="b orange" id="resumeGo">Resume test</button> <button type="button" class="b white" id="resumeDrop">Discard</button></span></div>
+  <div class="sgrid">
+    <section class="paper" aria-labelledby="hPaper">
+      <h2 id="hPaper">Question paper</h2>
+      <label class="drop" id="drop" for="file">
+        <input type="file" id="file" accept="application/pdf,.pdf">
+        <svg viewBox="0 0 64 72" width="72" height="80" aria-hidden="true"><path d="M8 2h34l16 16v52H8z" fill="#fff" stroke="#f07f13" stroke-width="3" stroke-linejoin="round"/><path d="M42 2v16h16" fill="#fde4cb" stroke="#f07f13" stroke-width="3" stroke-linejoin="round"/><path d="M33 60V32m-11 11 11-11 11 11" fill="none" stroke="#174a7c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <strong id="dropTitle">Upload the question paper PDF</strong>
+        <span id="dropSub">Click to choose a file, or drop it here. It stays on your device.</span>
+        <progress id="prog" max="1" value="0" hidden></progress>
+      </label>
+      <div id="found" hidden>
+        <p id="foundText" role="status"></p>
+        <div class="row"><button type="button" class="b white" id="openReview">Check question cuts</button>
+        <label class="inline">Page layout <select id="layout"><option value="auto">Detect</option><option value="1">One column</option><option value="2">Two columns</option></select></label></div>
+      </div>
+    </section>
+
+    <section class="opts" aria-labelledby="hOpts">
+      <h2 id="hOpts">Test settings</h2>
+      <fieldset><legend>Exam</legend><div class="seg" id="presets"></div></fieldset>
+      <fieldset><legend>Total time</legend>
+        <div class="seg" id="times"></div>
+        <label class="inline" id="customWrap" hidden>Minutes <input type="number" id="customMin" min="1" max="600" inputmode="numeric"></label>
+      </fieldset>
+      <fieldset class="switches"><legend>During the test</legend>
+        <label class="sw"><input type="checkbox" id="timerOn" role="switch"><i></i><span>Countdown timer</span></label>
+        <label class="sw"><input type="checkbox" id="autoSubmit" role="switch"><i></i><span>Submit when time is up</span></label>
+        <label class="sw"><input type="checkbox" id="calcOn" role="switch"><i></i><span>Scientific calculator</span></label>
+      </fieldset>
+      <details id="secBox"><summary>Sections and marking <span id="secSum"></span></summary>
+        <div id="secs"></div>
+        <button type="button" class="link" id="addSec">Add section</button>
+        <div class="row marks">
+          <label>Correct <input type="number" id="pos" step="0.25"></label>
+          <label>Wrong <input type="number" id="neg" step="0.25"></label>
+          <label>Options <select id="labels"><option value="ABCD">A B C D</option><option value="1234">1 2 3 4</option></select></label>
+        </div>
+      </details>
+      <label class="cand">Candidate name <input type="text" id="cand" maxlength="40" autocomplete="off"></label>
+      <button type="button" class="b green big" id="start">Continue to instructions</button>
+      <p class="err" id="startErr" role="alert"></p>
+    </section>
+  </div>
+  <p class="foot">Independent practice tool. Not affiliated with or endorsed by NTA, TCS iON or the IISERs.</p>
+</main>
+
+<!-- 2. Check cuts -->
+<main id="review" class="screen" hidden>
+  <header class="top slim"><div><h1>Check question cuts</h1></div><button type="button" class="b orange" id="revDone">Done</button></header>
+  <div class="rwrap">
+    <aside>
+      <p>Each box is what you will see for one question. To fix one, pick its number, press <b>Draw box</b> and drag on the page.</p>
+      <div class="row"><button type="button" class="b blue" id="drawBtn" aria-pressed="false">Draw box</button><button type="button" class="b white" id="delBox">Remove box</button></div>
+      <label class="inline"><input type="checkbox" id="addPart"> Add to this question's existing box</label>
+      <div id="revGrid" class="rgrid"></div>
+    </aside>
+    <div class="rpage">
+      <div class="row pager"><button type="button" class="b white" id="pgPrev">Previous page</button><span id="pgNo"></span><button type="button" class="b white" id="pgNext">Next page</button></div>
+      <div id="pgHold"><canvas id="pgCanvas"></canvas><div id="pgBoxes"></div></div>
+    </div>
+  </div>
+</main>
+
+<!-- 3. Instructions -->
+<main id="instr" class="screen" hidden>
+  <div class="ibar">General instructions</div>
+  <div class="itext" id="itext"></div>
+  <div class="ifoot">
+    <label><input type="checkbox" id="agree"> I have read and understood the instructions, and I am ready to begin.</label>
+    <div class="row"><button type="button" class="b white" id="insBack">Back</button><button type="button" class="b green big" id="begin" disabled>Proceed</button></div>
+  </div>
+</main>
+
+<!-- 4. Exam -->
+<main id="exam" class="screen" hidden>
+  <header class="ehead">
+    <svg class="photo" viewBox="0 0 60 66" aria-hidden="true"><rect width="60" height="66" fill="#e3e7eb"/><circle cx="30" cy="24" r="12" fill="#9aa6b2"/><path d="M6 66c0-17 10-26 24-26s24 9 24 26z" fill="#9aa6b2"/></svg>
+    <dl><div><dt>Candidate Name</dt><dd id="eName"></dd></div><div><dt>Exam Name</dt><dd id="eExam"></dd></div><div><dt>Subject Name</dt><dd id="eSub"></dd></div><div><dt id="eTimeL">Remaining Time</dt><dd><b id="eTime" role="timer"></b></dd></div></dl>
+    <div class="etools"><button type="button" id="eCalc" title="Scientific calculator"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2" fill="#fff"/><rect x="7" y="5" width="10" height="4" fill="#174a7c"/><g fill="#f07f13"><rect x="7" y="11" width="2.6" height="2.6"/><rect x="10.7" y="11" width="2.6" height="2.6"/><rect x="14.4" y="11" width="2.6" height="2.6"/><rect x="7" y="15.5" width="2.6" height="2.6"/><rect x="10.7" y="15.5" width="2.6" height="2.6"/><rect x="14.4" y="15.5" width="2.6" height="2.6"/></g></svg>Calculator</button><button type="button" id="eIns">Instructions</button><button type="button" id="ePalBtn">Questions</button></div>
+  </header>
+  <nav class="tabs" id="tabs" aria-label="Sections"></nav>
+  <div class="ebody">
+    <section class="qside">
+      <div class="qbar"><h2 id="qTitle"></h2><span id="qMarks"></span>
+        <span class="qt"><button type="button" id="vToggle"></button><button type="button" id="zOut" aria-label="Zoom out">&#8722;</button><button type="button" id="zIn" aria-label="Zoom in">+</button></span></div>
+      <div class="qpane" id="qPane" tabindex="0"><div id="qCrops"></div></div>
+      <div class="qpane full" id="fPane" tabindex="0" hidden></div>
+      <div id="ansRow"></div>
+      <div class="acts" id="acts">
+        <button type="button" class="b green" id="aSave">Save &amp; Next</button>
+        <button type="button" class="b white" id="aClear">Clear Response</button>
+        <button type="button" class="b orange" id="aSaveMark">Save &amp; Mark for Review</button>
+        <button type="button" class="b blue" id="aMark">Mark for Review &amp; Next</button>
+      </div>
+      <div class="navs"><button type="button" class="b white" id="nBack">&lt;&lt; Back</button><button type="button" class="b white" id="nNext">Next &gt;&gt;</button><button type="button" class="b green" id="nSubmit">Submit</button></div>
+    </section>
+    <aside class="pal" id="pal"><div class="legend" id="legend"></div><h3 id="palName"></h3><div class="pgrid" id="pgrid"></div></aside>
+  </div>
+</main>
+
+<!-- 5. Result -->
+<main id="result" class="screen" hidden>
+  <header class="top slim"><div><h1>Test result</h1><p id="rSub"></p></div><span class="row"><button type="button" class="b white" id="rRetake">Retake this paper</button><button type="button" class="b orange" id="rNew">New test</button></span></header>
+  <div class="rbody">
+    <div id="rScore" class="score"></div>
+    <section class="keybox"><h2>Answer key</h2>
+      <p id="keyInfo"></p>
+      <textarea id="keyText" rows="4" aria-label="Answer key" placeholder="1. A  2. C  3. B   or   ACBDA…"></textarea>
+      <div class="row"><button type="button" class="b blue" id="keyGo">Check my answers</button><label class="b white filebtn">Load key from PDF<input type="file" id="keyFile" accept="application/pdf,.pdf"></label></div>
+      <p class="err" id="keyErr" role="status"></p>
+    </section>
+    <h2>By section</h2><div class="scroll"><table id="rSecs"></table></div>
+    <h2>By question</h2><p>Open a question to see it again. Tap a key answer to change it.</p>
+    <div id="rQs"></div>
+  </div>
+</main>
+
+<div id="toast" role="status" hidden></div>
+<dialog id="dlg"><div id="dlgBody"></div><div class="row end" id="dlgBtns"></div></dialog>
+
+<script src="vendor/pdf.min.js"></script>
+<script src="calculator.js"></script>
+<script src="parser.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
