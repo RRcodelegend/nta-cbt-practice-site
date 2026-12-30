@@ -220,3 +220,9 @@ kbd{border:1px solid #a7b0b8;border-radius:3px;background:#eef1f3;padding:0 5px;
 }
 @media(max-width:520px){.ckeys{gap:4px 2px;grid-auto-rows:40px}.ck{font-size:11px}.calc .cbody{padding:5px}.cang{gap:8px}.ck.mem{font-size:11px}.ck.num{font-size:15px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* about, below the set-up form */
+.about{border-top:1px solid var(--line);padding:32px max(20px,calc(50vw - 580px)) 24px;display:grid;gap:16px}
+.about h2{font-size:26px;line-height:1.2}.about h3{font-size:18px;margin-bottom:6px}
+.about>p{max-width:75ch}
+.about div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:20px 36px}
