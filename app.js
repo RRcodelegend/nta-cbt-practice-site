@@ -40,7 +40,7 @@ let att = null;                             // the attempt in progress or just f
 
 const calc = new Calculator(document.body);
 
-const SCREENS = ['setup', 'review', 'instr', 'exam', 'result'];
+const SCREENS = ['setup', 'review', 'instr', 'exam', 'result', 'history'];
 let screen = 'setup';
 function show(id) { screen = id; SCREENS.forEach(s => $(s).hidden = s !== id); scrollTo(0, 0); }
 
@@ -398,7 +398,7 @@ $('nSubmit').addEventListener('click', async () => {
   const r = await ask(`<h2>Submit the test?</h2>${unsaved ? '<p class="err">Your choice on this question is not saved yet. Go back and press Save & Next to keep it.</p>' : ''}<div class="scroll"><table><thead><tr><th>Section</th><th>Questions</th><th>Answered</th><th>Not Answered</th><th>Marked</th><th>Answered &amp; Marked</th><th>Not Visited</th></tr></thead><tbody>${rows}</tbody></table></div><p>You cannot change answers after submitting.</p>`, [['', 'Go back', 'white'], ['ok', 'Submit test', 'green']]);
   if (r && !att.done) finish();
 });
-function finish() { clearInterval(tick); att.done = true; draft = null; persist(); calc.hide(); if ($('dlg').open) $('dlg').close(); drawResult(); }
+function finish() { clearInterval(tick); att.done = true; draft = null; att.id = att.at = Date.now(); record(paper.name, true); persist(); calc.hide(); if ($('dlg').open) $('dlg').close(); drawResult(); }
 
 /* ---------- result ---------- */
 const optOf = k => { const u = String(k).toUpperCase(), a = 'ABCD'.indexOf(u); return a >= 0 && u ? a : /^[1-4]$/.test(u) ? +u - 1 : -1; };
@@ -411,11 +411,14 @@ function grade(i) {   // 'ok' | 'no' | 'skip' | 'nokey'
 const shown = (i, v) => v === undefined ? '–' : isNum(i) ? v : att.cfg.labels[v];
 const keyShown = i => { const k = att.key[i]; if (k === undefined) return 'Key'; if (isNum(i)) return k; const o = optOf(k); return o < 0 ? 'Key' : att.cfg.labels[o]; };
 const fmtM = n => String(Math.round(n * 100) / 100).replace('-', '−');
+function summarise() {
+  const N = count(), c = att.cfg, all = Array.from({ length: N }, (_, i) => grade(i)), keyed = Object.keys(att.key).filter(i => i < N).length;
+  const tally = (a, n) => { const g = all.slice(a, a + n), f = x => g.filter(y => y === x).length, ok = f('ok'), no = f('no'); let t = 0; for (let i = a; i < a + n; i++) t += att.time[i] || 0; return { n, ok, no, att: n - f('skip'), marks: ok * c.pos - no * c.neg, t }; };
+  return { N, c, all, keyed, tally, T: tally(0, N) };
+}
 function drawResult() {
   show('result');
-  const N = count(), c = att.cfg, all = Array.from({ length: N }, (_, i) => grade(i)), keyed = Object.keys(att.key).filter(i => i < N).length, has = keyed > 0;
-  const tally = (a, n) => { const g = all.slice(a, a + n), f = x => g.filter(y => y === x).length, ok = f('ok'), no = f('no'); let t = 0; for (let i = a; i < a + n; i++) t += att.time[i] || 0; return { n, ok, no, att: n - f('skip'), marks: ok * c.pos - no * c.neg, t }; };
-  const T = tally(0, N);
+  const { N, c, all, keyed, tally, T } = summarise(), has = keyed > 0;
   $('rSub').textContent = `${paper.name}  ·  ${PRESETS[c.preset].title}`;
   $('rScore').innerHTML = (has ? [[`${fmtM(T.marks)}<small style="font-size:.4em"> / ${fmtM(N * c.pos)}</small>`, 'Marks'], [T.ok, 'Correct'], [T.no, 'Wrong'], [N - T.att, 'Not attempted'], [T.ok + T.no ? Math.round(100 * T.ok / (T.ok + T.no)) + '%' : '–', 'Accuracy'], [hms(att.used), 'Time taken']]
     : [[`${T.att}<small style="font-size:.4em"> / ${N}</small>`, 'Answered'], [N - T.att, 'Not attempted'], [hms(att.used), 'Time taken']]).map(([b, t]) => `<div><b>${b}</b>${t}</div>`).join('');
@@ -432,7 +435,7 @@ $('rQs').addEventListener('click', async e => {
   else { const r = await ask(`<h2>Key for question ${i + 1}</h2><p>Choose the correct option.</p>`, [...[0, 1, 2, 3].map(o => ['ABCD'[o], att.cfg.labels[o], 'blue']), ['none', 'No key', 'white']]); if (!r) return; if (r === 'none') delete att.key[i]; else att.key[i] = r; }
   keyChanged(); scrollTo(0, y);
 });
-function keyChanged() { persist(); if (paper) { paper.key = Object.keys(att.key).length ? { ...att.key } : null; LS.set('paper', { name: paper.name, regions: paper.regions, found: paper.found, scan: paper.scan, key: paper.key }); } drawResult(); }
+function keyChanged() { persist(); record(); if (paper) { paper.key = Object.keys(att.key).length ? { ...att.key } : null; LS.set('paper', { name: paper.name, regions: paper.regions, found: paper.found, scan: paper.scan, key: paper.key }); } drawResult(); }
 function applyKey(k) {
   const n = Object.keys(k).filter(i => i < count()).length;
   if (!n) { $('keyErr').textContent = 'No answers were recognised. Use a form like "1. A  2. C  3. B", or one letter per question.'; return; }
@@ -452,10 +455,81 @@ $('rNew').addEventListener('click', () => {
   drop.classList.remove('has'); $('found').hidden = true; $('dropTitle').textContent = 'Upload the question paper PDF'; $('dropSub').textContent = 'Click to choose a file, or drop it here. It stays on your device.';
 });
 
+/* ---------- score history: one summary per submitted test, newest first ---------- */
+const hist = () => { const h = LS.get('history'); return Array.isArray(h) ? h : []; };
+/* Add the current attempt (add = true), or refresh its entry after the answer key changes.
+   An entry the user removed is not brought back. */
+function record(name, add) {
+  const h = hist(), k = h.findIndex(e => e.id === att.id); if (k < 0 && !add) return;
+  const { N, c, keyed, tally, T } = summarise(); let a = 0;
+  const e = { id: att.id, at: att.at ?? null, name: name ?? h[k].name, exam: c.preset, n: N, keyed, max: N * c.pos, att: T.att, ok: T.ok, no: T.no, marks: T.marks, used: att.used,
+    secs: c.secs.map(s => { const t = tally(a, s.n); a += s.n; return { name: s.name, n: s.n, att: t.att, ok: t.ok, no: t.no, marks: t.marks, t: t.t }; }) };
+  if (k < 0) h.unshift(e); else h[k] = e;
+  if (!LS.set('history', h.slice(0, 300))) toast('This result could not be added to your history. Browser storage is off or full.');
+}
+const scored = e => e.keyed >= e.n;          // a part-filled key would make the percentage misleading
+const pct = e => e.max ? 100 * e.marks / e.max : 0;
+const pctT = v => fmtM(Math.round(v)) + '%';
+const when = (at, short) => at ? new Date(at).toLocaleString(undefined, short ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : short ? 'Earlier' : 'Date not recorded';
+const examName = k => (PRESETS[k] || PRESETS.custom).label;
+let hFrom = 'setup', hPick = 'all';
+function openHistory() { hFrom = screen; calc.hide(); hPick = 'all'; show('history'); drawHistory(); }
+function drawHistory() {
+  const all = hist(), kinds = [...new Set(all.map(e => e.exam))]; if (!kinds.includes(hPick)) hPick = 'all';
+  $('hEmpty').hidden = all.length > 0; $('hMain').hidden = !all.length; if (!all.length) return;
+  $('hFilterWrap').hidden = kinds.length < 2;
+  $('hFilter').innerHTML = [['all', 'All exams'], ...kinds.map(k => [k, examName(k)])].map(([v, t]) => `<option value="${esc(v)}" ${v === hPick ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  const list = all.filter(e => hPick === 'all' || e.exam === hPick), sc = list.filter(scored), p = sc.map(pct);
+  $('hStats').innerHTML = [...(sc.length ? [[pctT(p[0]), 'Latest score'], [pctT(Math.max(...p)), 'Best score'], [pctT(p.reduce((a, b) => a + b, 0) / p.length), 'Average score']] : []), [list.length, list.length === 1 ? 'Test taken' : 'Tests taken'], [hms(list.reduce((a, e) => a + e.used, 0)), 'Total time']].map(([b, t]) => `<div><b>${b}</b>${t}</div>`).join('');
+  drawTrend(sc);
+  $('hList').innerHTML = list.map(e => `<details class="hrow"><summary><span><b>${esc(e.name)}</b><small>${esc(when(e.at))}  ·  ${esc(examName(e.exam))}  ·  ${hms(e.used)}</small></span><span class="hs">${e.keyed ? `<b>${fmtM(e.marks)} / ${fmtM(e.max)}</b><small>${scored(e) ? pctT(pct(e)) : `Key covers ${e.keyed} of ${e.n}`}</small>` : `<b>${e.att} / ${e.n}</b><small>answered, no key added</small>`}</span></summary>
+    <div class="scroll"><table><thead><tr><th>Section</th><th>Attempted</th>${e.keyed ? '<th>Correct</th><th>Wrong</th><th>Marks</th>' : ''}<th>Time</th></tr></thead><tbody>${[...e.secs, { name: 'Total', n: e.n, att: e.att, ok: e.ok, no: e.no, marks: e.marks, t: e.used }].map(s => `<tr><td>${esc(s.name)}</td><td>${s.att} / ${s.n}</td>${e.keyed ? `<td>${s.ok}</td><td>${s.no}</td><td>${fmtM(s.marks)}</td>` : ''}<td>${ms(s.t)}</td></tr>`).join('')}</tbody></table></div>
+    <button type="button" class="link" data-rm="${esc(e.id)}">Remove from history</button></details>`).join('');
+}
+/* One line, oldest to newest. The list below carries the same numbers as text. */
+function drawTrend(sc) {
+  $('hTrend').hidden = sc.length < 2; if (sc.length < 2) return;
+  const d = sc.slice(0, 30).reverse(), v = d.map(pct), W = $('hChart').clientWidth, H = 240, L = 46, R = 24, T = 26, B = 30;
+  const lo = Math.min(0, Math.floor(Math.min(...v) / 25) * 25), hi = 100, x = i => L + 14 + (W - L - R - 28) * i / (d.length - 1), y = p => T + (H - T - B) * (hi - p) / (hi - lo);
+  const ticks = []; for (let t = lo; t <= hi; t += 25) ticks.push(t);
+  const last = d.length - 1, best = v.lastIndexOf(Math.max(...v)), step = (W - L - R - 28) / last, every = Math.ceil(58 / step);
+  $('hChart').innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Score as a percentage for ${d.length} tests, from ${pctT(v[0])} to ${pctT(v[last])}">
+    ${ticks.map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="${t ? 'grid' : 'base'}"/><text x="${L - 8}" y="${y(t) + 4}" text-anchor="end">${fmtM(t)}%</text>`).join('')}
+    ${d.map((e, i) => (last - i) % every ? '' : `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${esc(when(e.at, true))}</text>`).join('')}
+    <path d="M${v.map((p, i) => x(i) + ' ' + y(p)).join('L')}"/>
+    ${v.map((p, i) => `<circle cx="${x(i)}" cy="${y(p)}" r="5"/>`).join('')}
+    ${[...new Set([best, last])].map(i => `<text class="val" x="${x(i)}" y="${y(v[i]) - 12}" text-anchor="middle">${pctT(v[i])}</text>`).join('')}
+    ${v.map((p, i) => `<rect class="hit" data-i="${i}" x="${x(i) - step / 2}" y="0" width="${step}" height="${H - B}"/>`).join('')}</svg><div class="tip" hidden></div>`;
+  const tip = $('hChart').querySelector('.tip'), dots = $('hChart').querySelectorAll('circle');
+  const off = () => { tip.hidden = true; dots.forEach(c => c.classList.remove('on')); };
+  $('hChart').onpointerleave = off;
+  $('hChart').onpointerover = $('hChart').onclick = ev => {
+    const i = ev.target.dataset?.i; if (i === undefined) return; const e = d[i]; off(); dots[i].classList.add('on');
+    tip.innerHTML = `<b>${pctT(v[i])}</b> (${fmtM(e.marks)} / ${fmtM(e.max)})<br>${esc(e.name)}<br>${esc(when(e.at))}`; tip.hidden = false;
+    tip.style.left = Math.max(0, Math.min(W - tip.offsetWidth, x(+i) - tip.offsetWidth / 2)) + 'px';
+    const up = y(v[i]) - tip.offsetHeight - 14; tip.style.top = (up < 0 ? y(v[i]) + 14 : up) + 'px';
+  };
+}
+$('openHist').addEventListener('click', openHistory); $('rHist').addEventListener('click', openHistory);
+$('hBack').addEventListener('click', () => show(hFrom));
+$('hFilter').addEventListener('change', e => { hPick = e.target.value; drawHistory(); });
+$('hList').addEventListener('click', async e => {
+  const id = e.target.dataset.rm; if (!id) return; const x = hist().find(h => String(h.id) === id); if (!x) return;
+  if (!await ask(`<h2>Remove this test?</h2><p>${esc(x.name)}, ${esc(when(x.at))}. This cannot be undone.</p>`, [['', 'Keep it', 'white'], ['ok', 'Remove', 'orange']])) return;
+  LS.set('history', hist().filter(h => String(h.id) !== id)); drawHistory();
+});
+$('hClear').addEventListener('click', async () => {
+  const n = hist().length; if (!await ask(`<h2>Clear all history?</h2><p>This removes ${n === 1 ? 'your 1 saved result' : `all ${n} saved results`} and cannot be undone.</p>`, [['', 'Keep history', 'white'], ['ok', 'Clear all', 'orange']])) return;
+  LS.del('history'); drawHistory();
+});
+let hW = innerWidth;   // phones fire resize while scrolling; only a new width needs a new chart
+addEventListener('resize', () => { if (innerWidth === hW) return; hW = innerWidth; if (screen === 'history' && hist().length) drawTrend(hist().filter(e => (hPick === 'all' || e.exam === hPick) && scored(e))); });
+
 /* ---------- start, and pick up an unfinished test ---------- */
 drawSetup();
 (async () => {
   const p = LS.get('paper'), a = LS.get('att'); if (!p) return;
+  if (a && a.cfg && a.done && !a.id) { att = a; a.id = Date.now(); record(p.name, true); persist(); att = null; }   // a result saved before history existed
   const my = loading, buf = await idb('readonly', s => s.get('pdf')); if (!buf || !buf.byteLength || my !== loading) return;
   try {
     const d = await openPdf(buf), pg = await PaperParser.readPages(d); if (my !== loading) return;

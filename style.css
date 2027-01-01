@@ -226,3 +226,25 @@ kbd{border:1px solid #a7b0b8;border-radius:3px;background:#eef1f3;padding:0 5px;
 .about h2{font-size:26px;line-height:1.2}.about h3{font-size:18px;margin-bottom:6px}
 .about>p{max-width:75ch}
 .about div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:20px 36px}
+
+/* score history */
+#hFilterWrap{margin-bottom:18px}
+#hStats{padding-top:4px}
+#hChart{position:relative}
+#hChart svg{display:block;font-size:13px}
+#hChart text{fill:#4c5b69}#hChart .val{fill:var(--ink);font-weight:700;font-size:14px}
+#hChart .grid{stroke:#e1e6eb}#hChart .base{stroke:#8b99a7}
+#hChart path{fill:none;stroke:var(--blue2);stroke-width:2;stroke-linejoin:round}
+#hChart circle{fill:var(--blue2);stroke:#fff;stroke-width:2}#hChart circle.on{fill:var(--orange)}
+#hChart .hit{fill:transparent}
+.tip{position:absolute;background:var(--ink);color:#fff;border-radius:4px;padding:8px 12px;font-size:14px;line-height:1.4;max-width:260px;width:max-content;overflow-wrap:anywhere;pointer-events:none}
+.hrow{border:0;border-bottom:1px solid var(--line);margin:0}
+.hrow summary{display:flex;gap:16px;align-items:center;padding:12px 4px}
+.hrow summary::-webkit-details-marker{display:none}
+.hrow summary::before{content:"";flex:none;border:6px solid transparent;border-left-color:#4c5b69;border-right-width:0}
+.hrow[open] summary::before{transform:rotate(90deg)}
+.hrow summary:hover{background:var(--pale)}
+.hrow summary span{color:var(--ink)}.hrow summary span:first-child{flex:1}
+.hrow summary b{display:block;overflow-wrap:anywhere}.hrow small{display:block;font-weight:400;font-size:14px;color:#4c5b69}
+.hs{text-align:right;flex:none;font-variant-numeric:tabular-nums}
+.hnote{margin:20px 0 14px;font-size:14px;color:#4c5b69}

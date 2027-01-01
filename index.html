@@ -25,7 +25,7 @@
 <main id="setup" class="screen">
   <header class="top">
     <div><h1>CBT practice hall</h1><p>Sit your own question paper on an NTA-style exam screen.</p></div>
-    <button type="button" class="ghost" id="tryCalc">Open calculator</button>
+    <span class="row"><button type="button" class="ghost" id="openHist">Score history</button><button type="button" class="ghost" id="tryCalc">Open calculator</button></span>
   </header>
   <div class="resume" id="resume" hidden><p id="resumeText"></p><span><button type="button" class="b orange" id="resumeGo">Resume test</button> <button type="button" class="b white" id="resumeDrop">Discard</button></span></div>
   <div class="sgrid">
@@ -77,9 +77,9 @@
     <div>
       <section><h3>Practise on an exam-style screen</h3><p>Move between sections, save answers and mark questions for review, with a colour-coded question palette like the one in NTA computer-based tests.</p></section>
       <section><h3>Use the scientific calculator</h3><p>The on-screen calculator follows the TCS iON key layout and works by mouse only, so you can get used to it before exam day.</p></section>
-      <section><h3>Set your time and see your score</h3><p>Choose 2 hours, 2 hours 30 minutes, 3 hours or your own time. Add the answer key afterwards for marks, accuracy and time per question.</p></section>
+      <section><h3>Set your time and see your score</h3><p>Choose 2 hours, 2 hours 30 minutes, 3 hours or your own time. Add the answer key afterwards for marks, accuracy and time per question, and follow your progress in your score history.</p></section>
     </div>
-    <p>There is no sign-up. Your PDF and answers stay in your browser. Papers with selectable text are split into questions automatically; scanned papers show in full beside the answer options.</p>
+    <p>There is no sign-up. Your PDF, answers and scores stay in your browser. Papers with selectable text are split into questions automatically; scanned papers show in full beside the answer options.</p>
   </section>
   <p class="foot">Independent practice tool. Not affiliated with or endorsed by NTA, TCS iON or the IISERs.</p>
 </main>
@@ -140,7 +140,7 @@
 
 <!-- 5. Result -->
 <main id="result" class="screen" hidden>
-  <header class="top slim"><div><h1>Test result</h1><p id="rSub"></p></div><span class="row"><button type="button" class="b white" id="rRetake">Retake this paper</button><button type="button" class="b orange" id="rNew">New test</button></span></header>
+  <header class="top slim"><div><h1>Test result</h1><p id="rSub"></p></div><span class="row"><button type="button" class="b white" id="rHist">Score history</button><button type="button" class="b white" id="rRetake">Retake this paper</button><button type="button" class="b orange" id="rNew">New test</button></span></header>
   <div class="rbody">
     <div id="rScore" class="score"></div>
     <section class="keybox"><h2>Answer key</h2>
@@ -152,6 +152,23 @@
     <h2>By section</h2><div class="scroll"><table id="rSecs"></table></div>
     <h2>By question</h2><p>Open a question to see it again. Tap a key answer to change it.</p>
     <div id="rQs"></div>
+  </div>
+</main>
+
+<!-- 6. Score history -->
+<main id="history" class="screen" hidden>
+  <header class="top slim"><div><h1>Score history</h1></div><button type="button" class="b orange" id="hBack">Back</button></header>
+  <div class="rbody">
+    <div id="hEmpty"><h2>No tests yet</h2><p>Finish a test and it will be listed here with your score, time and section marks.</p></div>
+    <div id="hMain">
+      <label class="inline" id="hFilterWrap">Exam <select id="hFilter"></select></label>
+      <div id="hStats" class="score"></div>
+      <section id="hTrend" aria-labelledby="hTrendT"><h2 id="hTrendT">Score in each test</h2><div id="hChart"></div></section>
+      <h2>All tests</h2>
+      <div id="hList"></div>
+      <p class="hnote">History is kept only in this browser on this device. Clearing your browsing data removes it.</p>
+      <button type="button" class="b white" id="hClear">Clear all history</button>
+    </div>
   </div>
 </main>
 
