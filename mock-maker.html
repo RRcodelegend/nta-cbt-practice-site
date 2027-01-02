@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Mock maker</title>
+<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="series.css">
+</head>
+<body>
+<header class="top slim"><a class="brand" href="series.html"><b>Mock maker</b><span>For the owner of the test series</span></a></header>
+<main class="wrap">
+  <h1>Add a mock to the series</h1>
+  <p class="intro">Write or open a mock as text, check it below, then copy the SQL and run it in the SQL Editor of your Supabase project. Nothing is sent from this page.</p>
+  <details style="margin-top:14px"><summary>First-time set-up</summary><ol class="payway" style="margin:12px 0 18px">
+    <li>Make a free project at <a href="https://supabase.com" target="_blank" rel="noopener">supabase.com</a>. For the region, choose South Asia (Mumbai) if it is offered, or else Asia-Pacific, so that pages load quickly in India. Leave "Enable Data API" ticked. Let it generate the database password and keep that private. The site never needs it.</li>
+    <li>Open the SQL Editor, paste all of <b>series/setup.sql</b> from this site's folder and press Run. It answers "Ready".</li>
+    <li>Press Connect at the top of the project page. Copy the Project URL and the publishable key into <b>series-config.js</b>. Never use the secret key.</li>
+    <li>Add your first mock here, and run its SQL in the same SQL Editor.</li></ol>
+    <p class="note">A free project is paused after a week with almost no visitors. Supabase emails you first. Open the project and press Resume to bring it back, with every result still there.</p></details>
+  <div class="row" style="margin:16px 0 10px"><label class="b blue filebtn">Open a mock file<input type="file" id="f" accept=".txt,text/plain"></label><button type="button" class="b white" id="eg">Show an example</button><label class="b white filebtn">Add a picture<input type="file" id="pic" accept="image/*"></label><button type="button" class="b white" id="keep" disabled>Save the text</button></div>
+  <textarea id="t" rows="16" style="width:100%;font:14px/1.5 monospace" aria-label="Mock as text" spellcheck="false"></textarea>
+  <div id="bad" role="status" style="margin-top:14px"></div>
+  <div class="row" style="margin:14px 0"><button type="button" class="b green big" id="sql" disabled>Copy SQL</button><button type="button" class="b white big" id="dl" disabled>Save SQL file</button></div>
+  <p class="note">To correct a question or a key later, change the text, keep the same id, and run the SQL again. Every student is marked again and the ranking follows. Keep mock files and SQL files private: they hold the answers.</p>
+
+  <section aria-labelledby="h2"><h2 id="h2">Make pass codes</h2>
+    <p>Students need a pass for mocks marked <b>free: no</b>. Make a batch of codes, run the SQL once, then send one code to each student who pays. A code works for one student.</p>
+    <div class="row" style="margin-top:12px;align-items:end"><label>How many<br><input type="number" id="pn" min="1" max="500" value="25" style="width:110px"></label><label>Valid until the end of<br><input type="date" id="pd" style="min-height:44px"></label><button type="button" class="b blue" id="pg">Make codes</button></div>
+    <p class="err" id="pe" role="alert"></p>
+    <div id="po" hidden style="margin-top:12px"><textarea id="pc" rows="6" readonly style="width:100%;max-width:420px;font:15px/1.6 monospace" aria-label="Pass codes"></textarea><div class="row" style="margin-top:10px"><button type="button" class="b green" id="pq">Copy SQL</button><button type="button" class="b white" id="pl">Copy the list of codes</button></div></div>
+  </section>
+
+  <section aria-labelledby="h3"><h2 id="h3">Look after a ranking</h2>
+    <p>Type the mock's id, then copy the SQL you need.</p>
+    <div class="row" style="margin-top:12px;align-items:end"><label>Mock id<br><input type="text" id="rid" value="iat-mock-1" autocomplete="off" spellcheck="false"></label><label>Rank<br><input type="number" id="rrk" min="1" style="width:110px"></label><label>Name shown<br><input type="text" id="rnm" autocomplete="off"></label></div>
+    <div class="row" style="margin-top:10px"><button type="button" class="b white" data-r="see">See the whole ranking</button><button type="button" class="b white" data-r="hide">Take this entry out</button><button type="button" class="b white" data-r="name">Replace this name with "Student"</button><button type="button" class="b white" data-r="off">Hide this mock from the site</button></div>
+    <p class="err" id="re" role="alert"></p>
+  </section>
+  <section aria-labelledby="h4"><h2 id="h4">Preview of the mock</h2><div id="pv"><p>The questions, answers and solutions appear here.</p></div></section>
+</main>
+<div id="toast" role="status" hidden></div>
+<dialog id="dlg"><div id="dlgBody"></div><div class="row end" id="dlgBtns"></div></dialog>
+<script src="ui.js"></script>
+<script src="series-config.js"></script>
+<script src="mock.js"></script>
+<script>
+{
+const { $, esc, copy, save, toast } = UI, q = s => `'${String(s).replace(/'/g, "''")}'`, RUN = 'SQL copied. Paste it in the Supabase SQL Editor and press Run.';
+let m = null, t, codes = [];
+const EG = String.raw`# IAT Full Mock 2
+id: iat-mock-2
+exam: iat
+minutes: 180
+marks: 4 1
+opens: 2027-01-10 18:00
+closes: 2027-01-11 21:00
+free: yes
+
+## Physics
+1. [Motion in a straight line | easy] A car speeds up from rest at $2\,\mathrm{m\,s^{-2}}$. How far does it go in 5 s?
+(A) 10 m
+(B) 25 m
+(C) 50 m
+(D) 20 m
+Answer: B
+Solution: $s=\frac12at^2=\frac12\times2\times25=25$ m.
+2. [Units and measurements | medium] A question without options takes a typed number. What is $\sqrt2$ to two decimal places?
+Answer: 1.41
+Solution: $\sqrt2=1.414\ldots$, which is 1.41 to two decimal places. A range is also allowed, for example 1.40:1.42.`;
+/* Students notice a lopsided key, or one that goes C, A, D, B, C, A, D, B. */
+function keyNote(k) {
+  const n = k.length, c = 'ABCD'.split('').map(x => k.filter(y => y === x).length), runs = Math.max(0, ...k.join('').match(/(.)\1*/g)?.map(x => x.length) || []), loop = [1, 2, 3, 4, 5, 6, 7, 8].some(d => n > 20 && k.filter((x, i) => x === k[i + d]).length / (n - d) > .42);
+  const w = loop ? 'The answers follow a pattern that students could notice.' : runs > 4 ? `The same answer comes ${runs} times in a row.` : n >= 20 && (Math.min(...c) < n * .12 || Math.max(...c) > n * .4) ? 'Some letters are the answer much more often than others.' : '';
+  return n ? `<p>Answers: ${c.map((v, i) => `${'ABCD'[i]} ${v}`).join(', ')}.${w ? ` <b class="err">${w} Move some of the correct options.</b>` : ''}</p>` : '';
+}
+async function draw() {
+  await MockKit.loadMaths(); const r = $('t').value.trim() ? MockKit.parse($('t').value) : null; if (r && !r.bad.length && new Blob([MockKit.toSql(r.mock)]).size > 9e5) r.bad.push('This mock is too large for the Supabase SQL Editor. Use fewer or smaller pictures.'); m = r && !r.bad.length ? r.mock : null; $('sql').disabled = $('dl').disabled = !m; $('keep').disabled = !r;
+  $('bad').innerHTML = !r ? '' : m ? `<p><b>Ready.</b> ${esc(m.title)}: ${m.questions.length} questions in ${m.cfg.secs.length} section${m.cfg.secs.length > 1 ? 's' : ''}, ${m.cfg.minutes} minutes, ${m.free ? 'free' : 'needs a pass'}. ${m.closes ? `Ranking closes ${esc(m.closes)}, and solutions open ${m.cfg.minutes + 10} minutes after that.` : 'No closing time, so solutions show as soon as a student submits. Someone could read them and take the mock again as a new student. For a ranking you can rely on, add a line such as <b>closes: 2027-01-11 21:00</b>.'}</p>${keyNote(m.answers.filter(a => /^[A-D]$/.test(a)))}` : `<p class="err">${r.bad.length} to fix</p><ul>${r.bad.slice(0, 30).map(b => `<li>${esc(b)}</li>`).join('')}</ul>`;
+  $('pv').innerHTML = !r ? '' : r.mock.questions.map((x, i) => `<div class="qbody"><b>Q${i + 1} · ${esc(r.mock.notes[i].ch)} · ${esc(r.mock.notes[i].d)}</b><div class="tq">${MockKit.question(x, r.mock.cfg.labels)}</div><div class="sol"><b>Answer: ${esc(r.mock.answers[i])}</b><br>${MockKit.rich(r.mock.notes[i].s)}</div></div>`).join('');
+}
+$('t').addEventListener('input', () => { clearTimeout(t); t = setTimeout(draw, 300); }); $('eg').onclick = () => { if (!$('t').value.trim()) { $('t').value = EG; draw(); } else copy(EG, 'Example copied. Your own text is unchanged.'); };
+$('f').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) { $('t').value = await f.text(); draw(); } };
+$('keep').onclick = () => save((m?.id || 'mock') + '.txt', $('t').value, 'text/plain');
+$('sql').onclick = () => copy(MockKit.toSql(m), RUN); $('dl').onclick = () => save(m.id + '.sql', MockKit.toSql(m), 'text/plain');
+/* A picture is shrunk, stored at the end of the text, and placed where the cursor is. */
+$('pic').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return; const b = $('t'), at = b.selectionStart;
+  try { const i = await createImageBitmap(f), s = Math.min(1, 900 / i.width), c = document.createElement('canvas'); c.width = Math.round(i.width * s); c.height = Math.round(i.height * s); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(i, 0, 0, c.width, c.height);
+    const u = [c.toDataURL('image/png'), c.toDataURL('image/webp', .8)].filter(x => /^data:image\/(png|webp)/.test(x)).sort((x, y) => x.length - y.length)[0]; let n = 1; while (new RegExp(`^pic${n}:`, 'm').test(b.value)) n++;
+    b.value = `${b.value.slice(0, at)}[img:pic${n}|Describe the picture]${b.value.slice(at)}`.replace(/\n*$/, `\npic${n}: ${u}\n`); draw(); toast(`Picture added as pic${n}. Replace "Describe the picture" with a few words.`); } catch { toast('That picture could not be opened.'); }
+};
+const CH = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+$('pg').onclick = () => {
+  const n = Math.floor(+$('pn').value), d = $('pd').value, err = !(n >= 1 && n <= 500) ? 'Choose between 1 and 500 codes.' : !d ? 'Choose the last day.' : new Date(d + 'T23:59:59+05:30') < new Date() ? 'That day has passed.' : ''; $('pe').textContent = err; if (err) return;
+  codes = Array.from({ length: n }, () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => CH[b % 32]).join('')); $('pc').value = codes.map(c => c.replace(/^(.{5})/, '$1-')).join('\n'); $('po').hidden = false;
+  $('pq').onclick = () => copy(`insert into public.pass (code, until) values\n${codes.map(c => `(${q(c)}, ${q(d + 'T23:59:59+05:30')})`).join(',\n')};\n`, RUN);
+};
+$('pl').onclick = () => copy($('pc').value, 'Codes copied. Keep them private.');
+document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => {
+  const id = $('rid').value.trim(), k = b.dataset.r, rk = Math.floor(+$('rrk').value), nm = $('rnm').value.trim(), one = `from public.series_ranks(${q(id)}) where rk = ${rk} and name = ${q(nm)}`; $('re').textContent = '';
+  if (!/^[a-z0-9-]{2,40}$/.test(id)) return $('re').textContent = 'Enter the mock\'s id.'; if ((k === 'hide' || k === 'name') && !(rk > 0 && nm)) return $('re').textContent = 'Enter the rank and the name exactly as shown.';
+  copy({ see: `select rk as rank, name, marks, ok as correct, wrong, used as seconds from public.series_ranks(${q(id)}) order by rk;`, hide: `update public.sitting set hidden = true where id = (select sid ${one});`, name: `update public.player set name = 'Student' where id = (select player ${one});`, off: `update public.mock set live = false where id = ${q(id)};` }[k], RUN);
+});
+}
+</script>
+</body>
+</html>

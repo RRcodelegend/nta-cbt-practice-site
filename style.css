@@ -25,7 +25,9 @@ input[type=text],input[type=number],select,textarea{border:1px solid #8b99a7;bor
 .top{background:var(--blue);color:#fff;border-bottom:8px solid var(--orange);padding:18px max(20px,calc(50vw - 580px));display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;align-items:center}
 .top h1{font-size:clamp(28px,5vw,40px);line-height:1.1}
 .top.slim{padding-block:14px}.top.slim h1{font-size:26px}
-.ghost{background:none;border:2px solid #fff;color:#fff;border-radius:4px;padding:8px 16px;min-height:44px;font-weight:600}
+.ghost{background:none;border:2px solid #fff;color:#fff;border-radius:4px;padding:8px 16px;min-height:44px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center}
+.ghost:hover{background:#ffffff1f}
+a.b{text-decoration:none}a{color:#1b5f98}
 .resume{background:#fff0df;padding:14px max(20px,calc(50vw - 580px));display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
 .sgrid{max-width:1200px;margin:auto;padding:20px 20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px}
 .sgrid h2{font-size:22px;margin-bottom:14px}
@@ -248,3 +250,10 @@ kbd{border:1px solid #a7b0b8;border-radius:3px;background:#eef1f3;padding:0 5px;
 .hrow summary b{display:block;overflow-wrap:anywhere}.hrow small{display:block;font-weight:400;font-size:14px;color:#4c5b69}
 .hs{text-align:right;flex:none;font-variant-numeric:tabular-nums}
 .hnote{margin:20px 0 14px;font-size:14px;color:#4c5b69}
+
+/* text questions in the test series */
+.tq{max-width:860px;line-height:1.65}.tq p{margin-bottom:14px}.tq ol{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.tq li{display:flex;gap:12px;align-items:baseline;padding:4px 0}.tq li>b{flex:none;font-weight:600}#qCrops .tq li{cursor:pointer}
+.tq img{display:block;max-width:min(100%,440px);height:auto;margin:10px 0}.tq .katex{font-size:1.08em}.tq .katex-display{margin:.4em 0;overflow-x:auto;overflow-y:hidden}
+.sbar{background:var(--pale);border-bottom:1px solid var(--line);padding:14px max(20px,calc(50vw - 580px));display:flex;flex-wrap:wrap;gap:10px 24px;justify-content:space-between;align-items:center}
+#sent>div{max-width:620px;margin:auto;padding:28px 20px 48px}#sentT{margin:8px 0 18px}

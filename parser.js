@@ -130,6 +130,14 @@ const PaperParser = (() => {
     return best ? best.r : [];
   }
 
+  /* Which question each number belongs to, so that one missed question does not shift all the rest.
+     Numbering may start again in a new section, or begin part-way when the PDF is an extract. */
+  function places(nums) {
+    const at = []; let off = nums[0] > 5 ? 1 - nums[0] : 0;
+    nums.forEach((n, i) => { if (i && n <= nums[i - 1]) off = at[i - 1] + 1; at.push(off + n - 1); });
+    return at;
+  }
+
   function subjectOf(s) {
     if (s.length > 48) return null;
     const t = s.toLowerCase(), hit = SUBJECTS.filter(x => t.includes(x));
@@ -143,22 +151,76 @@ const PaperParser = (() => {
 
   const STOP = /^(answer\s*keys?|answers|solutions?|hints|space for rough|rough work|end of (the )?(paper|question|section)|\*+\s*end)/i;
 
+  /* The heading of an answer key or of the solutions. */
+  const isKey = s => s.length < 60 && (/\banswer\s*keys?\b/i.test(s) || /^((final|correct) )?answers\s*:?\s*([(-].{0,30})?$/i.test(s) || SOLVED.test(s));
+  const SOLVED = /^((detailed )?solutions?|hints( (and|&) solutions?)?)\s*:?$/i;
+
+  /* A strip's text, one entry for each printed line. */
+  function linesIn(segs) {
+    const out = [];
+    for (const g of segs) { const l = out[out.length - 1]; if (l && Math.abs(l.y - g.y) < 3) l.segs.push(g); else out.push({ y: g.y, segs: [g] }); }
+    return out.map(l => { const a = l.segs.sort((x, y) => x.x0 - y.x0); return { segs: a, top: Math.min(...a.map(g => g.top)), s: dash(a.map(g => g.s).join(' ')) }; });
+  }
+  const dash = s => s.replace(/[‐-–−]/g, '-'), LABEL = /^(?:[a-z][a-z .]{0,18}[:\-]?\s+)(?=[(]?\d)/i;
+  const PAIR = /(?:\bQ(?:ues(?:tion)?)?\s*[.\-]?\s*(?:No\.?\s*)?)?[(]?(\d{1,3})[)]?\s*[.:)\-=→>]*\s*[([]?([A-D]|-?\d+(?:\.\d+)?)[)\]]?(?=[\s,;|]|$)/gi, ANS = /^[(]?([A-D]|-?\d+(?:\.\d+)?)[)]?$/i;
+  const words = s => s.replace(LABEL, '').replace(/^(ans(wers?)?\.?|key)\s*:?\s*/i, '').split(/[\s|]+/).filter(Boolean);
+  /* Lists of answers, with or without a heading: "1. A  2. C", one below the other, or a row of numbers above a row
+     of answers. → [{top, segs, pairs}]. Options (1) to (4) and small data tables are too short to count. */
+  function keyBlocks(segs) {
+    const L = linesIn(segs), out = []; let b = null;
+    const close = () => {
+      if (b) {
+        const n = new Set(b.pairs.map(p => p[0])), run = [...n].filter(x => n.has(x - 1) || n.has(x + 1)).length, letters = b.pairs.filter(p => /[a-d]/i.test(p[1])).length;
+        if (run >= n.size * .8 && n.size >= (letters >= b.pairs.length * .8 ? 5 : 10)) out.push(b);
+      }
+      b = null;
+    };
+    const take = (lines, pairs) => { b ||= { top: lines[0].top, segs: [], pairs: [] }; b.segs.push(...lines.flatMap(l => l.segs)); b.pairs.push(...pairs); };
+    for (let i = 0; i < L.length; i++) {
+      const a = words(L[i].s), v = L[i + 1] ? words(L[i + 1].s) : [];
+      if (a.length >= 3 && v.length === a.length && a.every((t, k) => /^\d{1,3}$/.test(t) && (!k || +t === +a[k - 1] + 1)) && v.every(t => ANS.test(t))) { take([L[i], L[i + 1]], a.map((t, k) => [+t, v[k]])); i++; continue; }
+      const s = L[i].s.replace(LABEL, ''), p = [...s.matchAll(PAIR)].map(m => [+m[1], m[2]]);
+      if (p.length && !s.replace(PAIR, '').replace(/[\s,;|.]+/g, '')) take([L[i]], p); else close();
+    }
+    close(); return out;
+  }
+  /* The key printed after the last question. Its lines may run across the page or down each column: keep the fuller reading. */
+  function keyAfter(pages, strips, z, want) {
+    const p = strips[z.si].p, tail = strips.slice(z.si).map((s, i) => ({ p: s.p, segs: i ? s.segs : s.segs.filter(g => g.top > z.y + 1) }));
+    const across = [...tail.filter(s => s.p === p), ...pages.slice(p).map(pg => ({ segs: [...pg.body].sort((a, b) => a.y - b.y || a.x0 - b.x0) }))];
+    const size = k => Object.keys(k).filter(i => i < want).length, best = (a, b) => size(b) > size(a) ? b : a;
+    const read = set => { const k = {}; let off = 0, top = 0; for (const [n, v] of set.flatMap(s => keyBlocks(s.segs)).flatMap(b => b.pairs)) { if (n === 1 && top >= 5) { off += top; top = 0; } if (n) k[off + n - 1] ??= v.toUpperCase(); top = Math.max(top, n); } return k; };
+    let key = best(read(tail), read(across));
+    if (size(key) < want * .5) {            // an unusual layout: read whatever stands between the heading and the solutions
+      const L = tail.flatMap(s => linesIn(s.segs).map(l => l.s)), h = L.findIndex(s => isKey(s) && !SOLVED.test(s)), e = L.findIndex((s, i) => i > h && SOLVED.test(s));
+      if (h >= 0) key = best(key, parseKey(L.slice(h + 1, e < 0 ? undefined : e).join('\n')));
+    }
+    return size(key) >= want * .5 ? key : null;
+  }
+
   function detect(pages, { want = 60, mode = 'auto' } = {}) {
     trimMargins(pages);
     const { strips, two } = toStrips(pages, mode);
     let best = { score: 0, runs: [] };
+    const blocks = strips.map(s => keyBlocks(s.segs)), listed = new Set(blocks.flat().flatMap(b => b.segs));
     for (const st of STYLES) {
       const c = [];
       strips.forEach((s, si) => s.segs.forEach(g => {
-        const m = st.re.exec(g.s); if (!m) return;
+        const m = !listed.has(g) && st.re.exec(g.s); if (!m) return;
         const n = +m[1]; if (n < 1 || n > 300) return;
         c.push({ n, si, y: g.top, dx: g.x0 - s.left });
       }));
       const r = bestChain(c); r.score *= st.w;
       if (r.score > best.score) best = r;
     }
-    const marks = pickRuns(best.runs, want).flat();
-    if (marks.length < 3) return { regions: [], numbers: [], sections: [], two, textless: pages.every(p => p.segs.length < 3) };
+    // Numbering that starts again below an answer key is the solutions, unless most of it has options to choose from.
+    const below = (a, b) => a.si > b.si || (a.si === b.si && a.y > b.y), ends = strips.flatMap((s, si) => [...s.segs.filter(g => isKey(g.s)), ...blocks[si]].map(g => ({ si, y: g.top })));
+    const between = (a, b) => strips.slice(a.si, (b ?? a).si + 1).flatMap((s, i) => s.segs.filter(g => (i || g.top >= a.y - 1) && !(b && a.si + i === b.si && g.top >= b.y - 1)).map(g => g.s)).join(' ');
+    const asks = r => r.filter((m, i) => { const t = between(m, r[i + 1]); return /\(\s*[Bb2]\s*\)|(^|\s)([Bb]\s?[).]|2\))/.test(t) && /\(\s*[Cc3]\s*\)|(^|\s)([Cc]\s?[).]|3\))/.test(t); }).length >= r.length * .5;
+    const runs = best.runs.filter((r, k, all) => !k || !ends.some(e => below(e, all[k - 1][all[k - 1].length - 1]) && below(r[0], e)) || asks(r));
+    const marks = pickRuns(runs, want).flat();
+    if (marks.length < 3) return { regions: [], at: [], numbers: [], sections: [], two, key: null, textless: pages.every(p => p.segs.length < 3) };
+    const at = places(marks.map(m => m.n));
 
     const regions = marks.map((m, i) => {
       const nx = marks[i + 1], out = [];
@@ -168,7 +230,8 @@ const PaperParser = (() => {
         const s = strips[si], y0 = si === m.si ? m.y - 4 : s.y0;
         let y1 = nx && si === nx.si ? nx.y - 4 : s.y1;
         const inside = s.segs.filter(g => g.top >= y0 - 1 && g.top < y1 - 1);
-        const cut = inside.find((g, k) => k && (STOP.test(g.s) || subjectOf(g.s)));
+        const list = !nx || nx.n <= m.n ? keyBlocks(inside.slice(1))[0] : null;      // no question follows, so answers listed here are the key
+        const cut = inside.find((g, k) => k && (STOP.test(g.s) || isKey(g.s) || subjectOf(g.s) || (list && g.top >= list.top - 1)));
         if (cut) y1 = cut.top - 3;
         if (y1 - y0 > 8 && (si === m.si || inside.length || y1 - y0 > 60)) out.push({ p: s.p, x0: s.x0, x1: s.x1, y0: Math.max(0, y0), y1 });
         if (cut) break;
@@ -186,9 +249,9 @@ const PaperParser = (() => {
       }
     });
     let sections = heads.filter((h, i) => h.before < marks.length && (!heads[i + 1] || heads[i + 1].before > h.before))
-      .map((h, i, a) => ({ name: h.name, n: (a[i + 1] ? a[i + 1].before : marks.length) - h.before, before: h.before }));
+      .map((h, i, a) => ({ name: h.name, n: (a[i + 1] ? at[a[i + 1].before] : at[marks.length - 1] + 1) - at[h.before], before: h.before }));
     if (sections.length < 2 || sections[0].before !== 0 || sections.some(s => s.n < 3)) sections = [];
-    return { regions, numbers: marks.map(m => m.n), sections: sections.map(({ name, n }) => ({ name, n })), two };
+    return { regions, at, numbers: marks.map(m => m.n), sections: sections.map(({ name, n }) => ({ name, n })), two, key: keyAfter(pages, strips, marks[marks.length - 1], at[at.length - 1] + 1) };
   }
 
   /* Answer keys. Accepts "1. A", "1-B", "1 (3)", "ABCD...", and tables with a row of
@@ -199,19 +262,19 @@ const PaperParser = (() => {
     if (/^[A-D]{2,}$/i.test(bare)) { [...bare.toUpperCase()].forEach((c, i) => out[i] = c); return out; }
     const isAns = t => /^\(?([A-D]|-?\d+(\.\d+)?)\)?$/i.test(t), clean = t => t.replace(/[()]/g, '').toUpperCase();
     const rows = text.split('\n').map(l => l.replace(/^\s*(q(ues(tion)?)?s?\.?\s*(nos?\.?)?|ans(wers?)?\.?|key)\s*[:.]?\s*/i, '').replace(/[|,]/g, ' ').trim().split(/\s+/).filter(Boolean));
-    let hits = 0;
+    let hits = 0, off = 0, prev = 0;                // off: numbering restarts in each section
     for (let i = 0; i + 1 < rows.length; i++) {
       const a = rows[i].map(t => t.replace(/[.)]$/, '')), b = rows[i + 1];
       if (a.length >= 3 && a.every((t, k) => /^\d{1,3}$/.test(t) && (!k || +t === +a[k - 1] + 1)) && b.length === a.length && b.every(isAns)) {
-        a.forEach((t, k) => out[+t - 1] = clean(b[k])); hits++; i++;
+        if (+a[0] === 1 && prev >= 5) off += prev; prev = +a[a.length - 1];
+        a.forEach((t, k) => out[off + +t - 1] = clean(b[k])); hits++; i++;
       }
     }
     if (hits) return out;
     const re = /(?:^|[^\d.])(?:q\.?\s*)?(\d{1,3})\s*[.):\-=]*\s*[([]?\s*([A-D](?![a-z])|-?\d+(?:\.\d+)?)\s*[)\]]?(?=[\s,;|]|$)/gi;
-    let m, off = 0, prev = 0;
-    while ((m = re.exec(text))) {
+    let m; while ((m = re.exec(text))) {
       const n = +m[1]; if (!n) continue;
-      if (n === 1 && prev >= 5) off += prev;      // numbering restarts in each section
+      if (n === 1 && prev >= 5) off += prev;
       out[off + n - 1] = m[2].toUpperCase(); prev = n;
     }
     return out;
@@ -223,11 +286,6 @@ const PaperParser = (() => {
       } return rows.map(r => r.s).join('\n');
     }).join('\n');
   }
-  function keyInPaper(pages, want) {
-    const t = linesOf(pages), m = /^.{0,30}\banswer\s*keys?\b.{0,40}$/im.exec(t); if (!m) return null;
-    const k = parseKey(t.slice(m.index + m[0].length)), n = Object.keys(k).filter(i => i < want).length;
-    return n >= want * .5 ? k : null;
-  }
-  return { readPages, detect, parseKey, linesOf, keyInPaper };
+  return { readPages, detect, parseKey, linesOf };
 })();
 if (typeof module !== 'undefined') module.exports = { PaperParser };

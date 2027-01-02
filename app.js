@@ -1,17 +1,8 @@
 {
-const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const pad = n => String(n).padStart(2, '0');
-const hms = s => { s = Math.max(0, Math.round(s)); return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`; };
-const ms = s => s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`;
+const { $, esc, hms, ms, fmtM, span, LS, toast, ask } = UI;      // shared with the test series, in ui.js
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
 
-/* ---------- saved data: settings and progress in localStorage, the PDF in IndexedDB ---------- */
-const LS = {
-  get(k) { try { return JSON.parse(localStorage.getItem('cbt.' + k)); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem('cbt.' + k, JSON.stringify(v)); return true; } catch { return false; } },
-  del(k) { try { localStorage.removeItem('cbt.' + k); } catch { /* storage off */ } },
-};
+/* ---------- saved data: settings and progress in localStorage (LS), the PDF in IndexedDB ---------- */
 const idb = (mode, fn) => new Promise(res => {
   try {
     const o = indexedDB.open('cbt-practice', 1);
@@ -35,29 +26,16 @@ const total = c => c.secs.reduce((a, s) => a + s.n, 0);
 const saveCfg = () => LS.set('cfg', cfg);
 
 /* ---------- the paper ---------- */
-let pdf = null, pages = [], paper = null;   // paper: {name, regions:{q:[rect]}, key, sections, found}
+let pdf = null, pages = [], paper = null;   // paper: {name, regions:{q:[rect]}, key, found, scan, ser}; ser is set for a mock from the test series
 let att = null;                             // the attempt in progress or just finished
 
 const calc = new Calculator(document.body);
 
-const SCREENS = ['setup', 'review', 'instr', 'exam', 'result', 'history'];
+const SCREENS = ['setup', 'review', 'instr', 'exam', 'result', 'history', 'sent'];
 let screen = 'setup';
 function show(id) { screen = id; SCREENS.forEach(s => $(s).hidden = s !== id); scrollTo(0, 0); }
 
-let toastT;
-function toast(t) { const e = $('toast'); e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => e.hidden = true, 3200); }
-
-/* Dialog: resolves to the pressed button's value, or null when dismissed. */
-function ask(html, btns) {
-  const d = $('dlg'); $('dlgBody').innerHTML = html;
-  $('dlgBtns').innerHTML = btns.map(([v, t, c]) => `<button type="button" class="b ${c}" data-v="${v}">${t}</button>`).join('');
-  if (d.open) d.close();
-  d.returnValue = ''; d.showModal();
-  return new Promise(res => {
-    $('dlgBtns').onclick = e => { const b = e.target.closest('button'); if (b) d.close(b.dataset.v); };
-    d.onclose = () => { d.onclose = null; res(d.returnValue || null); };
-  });
-}
+const noPaper = () => { paper = pdf = null; pages = []; cache.clear(); };
 
 async function openPdf(buf) {
   const task = pdfjsLib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false });
@@ -70,6 +48,7 @@ async function openPdf(buf) {
 
 /* ---------- set up screen ---------- */
 function drawSetup() {
+  $('seriesBar').hidden = !MockKit.on();
   $('presets').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<label><input type="radio" name="preset" value="${k}" ${cfg.preset === k ? 'checked' : ''}><span>${p.label}</span></label>`).join('');
   $('times').innerHTML = [[120, '2 hours'], [150, '2 h 30 min'], [180, '3 hours'], ['c', 'Custom']].map(([v, t]) => `<label><input type="radio" name="time" value="${v}" ${(cfg.custom ? 'c' : cfg.minutes) === v ? 'checked' : ''}><span>${t}</span></label>`).join('');
   $('customWrap').hidden = !cfg.custom; $('customMin').value = cfg.minutes;
@@ -84,10 +63,10 @@ function drawSecs() {
 function sums() {
   $('secSum').textContent = `(${total(cfg)} questions, +${cfg.pos} / ${cfg.neg ? '−' + cfg.neg : '0'})`;
   if (paper) {
-    const n = paper.found, t = total(cfg);
+    const n = paper.found, t = total(cfg), miss = Array.from({ length: t }, (_, i) => i + 1).filter(i => !paper.regions[i - 1]);
     $('foundText').innerHTML = !n
       ? `<b>${paper.scan ? 'This looks like a scanned paper, so the questions could not be separated automatically.' : 'Question numbers were not clear enough to separate automatically.'}</b> You can still start: the full paper will show beside the answer options. Or draw boxes around the questions yourself.`
-      : `<b>${n} question${n > 1 ? 's' : ''} found.</b> ${n === t ? 'This matches your settings.' : `Your settings expect ${t}. Check the cuts, or change the number of questions under Sections and marking.`}${paper.key ? ' An answer key at the end was saved for your result.' : ''}`;
+      : `<b>${n} question${n > 1 ? 's' : ''} found.</b> ${n === t ? 'This matches your settings.' : `Your settings expect ${t}.${miss.length && miss.length < 12 ? ` Not found: question ${miss.join(', ')}.` : ''} Check the cuts, or change the number of questions under Sections and marking.`}${paper.key ? ' An answer key at the end was saved for your result.' : ''}`;
   }
   saveCfg();
 }
@@ -129,25 +108,28 @@ async function loadFile(file) {
     att = null; LS.del('att'); LS.del('paper'); $('resume').hidden = true;
     idb('readwrite', s => s.put(keep, 'pdf'));
     $('layout').value = 'auto'; detect();
-    drop.classList.add('has'); $('dropTitle').textContent = file.name; $('dropSub').textContent = `${doc.numPages} page${doc.numPages > 1 ? 's' : ''}. Choose another file to replace it.`;
-    $('found').hidden = false;
+    dropText();
   } catch (e) {
     if (my !== loading) return;
     console.error(e);
-    $('dropTitle').textContent = paper ? paper.name : 'Upload the question paper PDF';
-    $('dropSub').textContent = 'Click to choose a file, or drop it here.'; $('found').hidden = !paper;
+    dropText();
     $('startErr').textContent = 'That file could not be opened. Check that it is a PDF and is not damaged.';
   } finally { if (my === loading) $('prog').hidden = true; }
+}
+function dropText() {
+  drop.classList.toggle('has', !!paper); $('found').hidden = !paper;
+  $('dropTitle').textContent = paper ? paper.name : 'Upload the question paper PDF';
+  $('dropSub').textContent = paper ? `${pdf.numPages} page${pdf.numPages > 1 ? 's' : ''}. Choose another file to replace it.` : 'Click to choose a file, or drop it here. It stays on your device.';
 }
 function detect() {
   const mode = $('layout').value === 'auto' ? 'auto' : +$('layout').value;
   const want = cfg.preset === 'custom' ? 1e3 : PRESETS[cfg.preset].secs.reduce((a, s) => a + s[1], 0);
   const r = PaperParser.detect(pages, { want, mode });
-  paper.regions = Object.fromEntries(r.regions.map((x, i) => [i, x]));
+  paper.regions = Object.fromEntries(r.regions.map((x, i) => [r.at[i], x]));
   paper.found = r.regions.length; paper.scan = !!r.textless;
-  const key = r.regions.length ? PaperParser.keyInPaper(pages, r.regions.length) : null; paper.key = key;
+  paper.key = r.key;
   if (r.regions.length) {
-    if (cfg.preset === 'custom') cfg.secs = r.sections.length ? r.sections.map(s => ({ ...s, num: 0 })) : [{ name: 'Questions', n: r.regions.length, num: 0 }];
+    if (cfg.preset === 'custom') cfg.secs = r.sections.length ? r.sections.map(s => ({ ...s, num: 0 })) : [{ name: 'Questions', n: Math.max(...r.at) + 1, num: 0 }];
     else if (r.sections.length && r.regions.length === total(cfg) && r.sections.length === cfg.secs.length) {
       const nums = cfg.secs[0].num; cfg.secs = r.sections.map(s => ({ ...s, num: Math.min(nums, s.n) }));   // follow the paper's own order
     }
@@ -237,13 +219,14 @@ $('pgBoxes').addEventListener('pointerdown', e => {
 
 /* ---------- instructions ---------- */
 const KEYS = [['nv', 'Not Visited', 'You have not visited the question yet.'], ['na', 'Not Answered', 'You have visited the question but not answered it.'], ['an', 'Answered', 'You have answered the question.'], ['mr', 'Marked for Review', 'You have not answered the question, but marked it for review.'], ['am', 'Answered & Marked for Review', 'You have answered the question and marked it for review. It will be evaluated.']];
-function insHtml(c) {
-  const t = c.minutes, dur = t % 60 ? (t > 60 ? `${Math.floor(t / 60)} h ${t % 60} min` : `${t} min`) : `${t / 60} hour${t === 60 ? '' : 's'}`;
+/* k: the mock from the test series, or nothing for your own paper. */
+function insHtml(c, k) {
   return `<h2>About this test</h2><ol>
-    <li>${c.timer ? `Total time is <b>${dur}</b>. The countdown is at the top of the screen.${c.auto ? ' When it reaches zero the test submits itself.' : ' When it reaches zero you can keep working and submit when you are ready.'}` : 'The countdown is off. The screen shows how long you have been working.'}</li>
+    <li>${c.timer ? `Total time is <b>${span(c.minutes)}</b>. The countdown is at the top of the screen.${c.auto ? ' When it reaches zero the test submits itself.' : ' When it reaches zero you can keep working and submit when you are ready.'}` : 'The countdown is off. The screen shows how long you have been working.'}</li>
     <li>There are <b>${total(c)} questions</b>: ${c.secs.map(s => `${esc(s.name)} (${s.n})`).join(', ')}.</li>
     <li>Each correct answer earns <b>${c.pos}</b> marks. ${c.neg ? `Each wrong answer loses <b>${c.neg}</b>.` : 'There is no negative marking.'} Unanswered questions score 0.</li>
-    ${c.calc ? '<li>Use the <b>Calculator</b> button at the top of the screen for the scientific calculator. It works by mouse only.</li>' : ''}</ol>
+    ${c.calc ? '<li>Use the <b>Calculator</b> button at the top of the screen for the scientific calculator. It works by mouse or touch only.</li>' : ''}
+    ${k ? `<li>The clock starts when you press Proceed and keeps running if you close this page. To carry on, open this site again on the same device.</li><li>${k.nth ? 'You have started this mock before, so this attempt is for practice and is not ranked.' : k.closed ? 'The ranking for this mock has closed, so this attempt is for practice.' : 'Only your <b>first attempt</b> is ranked, even if you do not finish it. With equal marks, fewer wrong answers ranks higher, then less time.'}</li><li>${k.due ? `Your marks and rank appear as soon as you submit. Solutions open on <b>${k.due}</b>, when everyone has finished.` : 'Your rank, full analysis and solutions appear as soon as you submit.'}</li>` : ''}</ol>
     <h2>Question palette</h2><ul class="keys">${KEYS.map(([k, , t], i) => `<li><span class="st ${k}">${i + 1}</span>${t}</li>`).join('')}</ul>
     <h2>Answering a question</h2><ol>
     <li>Choose an option, then press <b>Save &amp; Next</b>. Your choice is saved only when you press this or <b>Save &amp; Mark for Review</b>.</li>
@@ -251,10 +234,11 @@ function insHtml(c) {
     <li>To change an answer, open the question, choose another option and save again. <b>Clear Response</b> removes the answer.</li>
     <li>Move between sections with the tabs above the question at any time.</li></ol>`;
 }
-function drawInstructions() { $('itext').innerHTML = insHtml(cfg); $('agree').checked = false; $('begin').disabled = true; }
+function drawInstructions() { const k = paper.ser; $('ibar').textContent = k ? k.title : 'General instructions'; $('itext').innerHTML = insHtml(k ? k.cfg : cfg, k); $('itext').scrollTop = 0; $('agree').checked = false; $('begin').disabled = true; }
 $('agree').addEventListener('change', e => $('begin').disabled = !e.target.checked);
-$('insBack').addEventListener('click', () => show('setup'));
+$('insBack').addEventListener('click', () => { if (paper.ser) location.href = 'series.html'; else show('setup'); });
 $('begin').addEventListener('click', () => {
+  if (paper.ser) return beginMock();
   const c = structuredClone(cfg); c.secs.forEach(s => { s.name = s.name.trim() || 'Section'; s.num = Math.min(s.num, s.n); });
   att = { cfg: c, cur: 0, ans: {}, vis: {}, mark: {}, time: {}, left: c.minutes * 60, used: 0, key: paper.key || {}, done: false };
   LS.set('paper', { name: paper.name, regions: paper.regions, found: paper.found, scan: paper.scan, key: paper.key });
@@ -267,11 +251,11 @@ const secOf = i => { let a = 0; for (let s = 0; s < att.cfg.secs.length; s++) { 
 const isNum = i => { const s = secOf(i); return s.k >= s.n - s.num; };
 const count = () => total(att.cfg);
 const status = i => att.ans[i] !== undefined ? (att.mark[i] ? 'am' : 'an') : att.mark[i] ? 'mr' : att.vis[i] ? 'na' : 'nv';
-const persist = () => { if (att) LS.set('att', att); };
+const persist = () => { if (att) LS.set(att.ser ? 'mAtt' : 'att', att); };   // a mock never replaces your own unfinished paper
 
 function enterExam(view = false) {
   viewing = view; show('exam');
-  $('eName').textContent = att.cfg.cand.trim() || 'Candidate'; $('eExam').textContent = PRESETS[att.cfg.preset].title;
+  $('eName').textContent = att.cfg.cand.trim() || 'Candidate'; $('eExam').textContent = paper.ser ? paper.ser.title : PRESETS[att.cfg.preset].title;
   $('eTimeL').textContent = view ? 'Time Taken' : att.cfg.timer ? 'Remaining Time' : 'Time Taken';
   $('eCalc').hidden = !att.cfg.calc && !view; $('acts').hidden = view; $('nSubmit').textContent = view ? 'Back to result' : 'Submit';
   $('fPane').innerHTML = ''; fullView = false; built = false;
@@ -280,11 +264,11 @@ function enterExam(view = false) {
 }
 function onTick() {
   const now = Date.now(), d = (now - lastT) / 1000; lastT = now; if (!att || att.done) return;
-  att.used += d; att.left -= d; att.time[att.cur] = (att.time[att.cur] || 0) + d; drawTime();
+  att.used += d; att.left -= d; att.time[att.cur] = (att.time[att.cur] || 0) + d; if (att.ser) att.ser.seen = now; drawTime();
   if (now - saveT > 4000) { saveT = now; persist(); }
   if (att.cfg.timer && att.left <= 0 && !att.over) {
     att.over = true;
-    if (att.cfg.auto) { finish(); ask('<h2>Time is up</h2><p>Your test has been submitted with the answers you saved.</p>', [['ok', 'See result', 'blue']]); }
+    if (att.cfg.auto) { finish(); if (!att.ser) ask('<h2>Time is up</h2><p>Your test has been submitted with the answers you saved.</p>', [['ok', 'See result', 'blue']]); }
     else ask('<h2>Time is up</h2><p>Submit now, or keep working and submit when you are ready.</p>', [['', 'Keep working', 'white'], ['ok', 'Submit', 'green']]).then(r => r && finish());
   }
 }
@@ -294,7 +278,13 @@ function drawTime() {
   e.classList.toggle('low', down && t < 300);
 }
 addEventListener('pagehide', persist);
-document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
+/* A mock counts each time the student leaves the test screen for two seconds or more. */
+function presence() {
+  const k = att?.ser, here = !document.hidden && (document.hasFocus() || !matchMedia('(pointer:fine)').matches);
+  if (k && !att.done && screen === 'exam') { if (!here) k.out ||= Date.now(); else if (k.out) { if (Date.now() - k.out >= 2000) k.left++; k.out = 0; } }
+  if (document.hidden) persist();
+}
+document.addEventListener('visibilitychange', presence); addEventListener('blur', presence); addEventListener('focus', presence);
 
 function go(i) {
   if (!viewing && draft !== null && draft !== (att.ans[att.cur] ?? '') && i !== att.cur) toast(`Question ${att.cur + 1}: your new choice was not saved. Use Save & Next to save it.`);
@@ -331,6 +321,9 @@ $('ansRow').addEventListener('click', e => {
 let built = false, fObs = null;
 async function drawPane() {
   const i = att.cur, rects = paper.regions[i], my = ++qTok, useFull = fullView || !rects;
+  if (paper.ser) {
+    $('vToggle').hidden = $('fPane').hidden = true; $('qPane').hidden = false; $('qCrops').innerHTML = `<div class="tq" style="font-size:${zoom}em">${MockKit.question(paper.ser.qs[i], att.cfg.labels)}</div>`; $('qPane').scrollTop = 0; return;
+  }
   $('vToggle').hidden = !rects; $('vToggle').textContent = fullView ? 'Show question only' : 'Show full paper';
   $('qPane').hidden = useFull; $('fPane').hidden = !useFull;
   if (useFull) { buildFull(); if (rects && fullView) jumpFull(rects[0]); return; }
@@ -378,12 +371,12 @@ $('tabs').addEventListener('click', e => { const b = e.target.closest('button');
 $('ePalBtn').addEventListener('click', e => { e.stopPropagation(); $('pal').classList.toggle('open'); });
 document.addEventListener('click', e => { if ($('pal').classList.contains('open') && !e.target.closest('#pal')) $('pal').classList.remove('open'); });
 $('eCalc').addEventListener('click', () => calc.toggle());
-$('eIns').addEventListener('click', () => ask(insHtml(att.cfg), [['', 'Close', 'blue']]));
+$('eIns').addEventListener('click', () => ask(insHtml(att.cfg, paper.ser), [['', 'Close', 'blue']]));
 
 function store() {   // save the current choice; false when there is nothing to save
   const v = draft ?? att.ans[att.cur] ?? '';
   if (v === '' || !Number.isFinite(+v)) { delete att.ans[att.cur]; draft = null; return false; }
-  att.ans[att.cur] = v; draft = null; return true;
+  att.ans[att.cur] = v; if (att.ser) att.when[att.cur] = Math.round(att.used); draft = null; return true;
 }
 function next() { if (att.cur < count() - 1) go(att.cur + 1); else { toast('This is the last question.'); go(att.cur); } }
 $('aSave').addEventListener('click', () => { store(); delete att.mark[att.cur]; next(); });
@@ -398,7 +391,53 @@ $('nSubmit').addEventListener('click', async () => {
   const r = await ask(`<h2>Submit the test?</h2>${unsaved ? '<p class="err">Your choice on this question is not saved yet. Go back and press Save & Next to keep it.</p>' : ''}<div class="scroll"><table><thead><tr><th>Section</th><th>Questions</th><th>Answered</th><th>Not Answered</th><th>Marked</th><th>Answered &amp; Marked</th><th>Not Visited</th></tr></thead><tbody>${rows}</tbody></table></div><p>You cannot change answers after submitting.</p>`, [['', 'Go back', 'white'], ['ok', 'Submit test', 'green']]);
   if (r && !att.done) finish();
 });
-function finish() { clearInterval(tick); att.done = true; draft = null; att.id = att.at = Date.now(); record(paper.name, true); persist(); calc.hide(); if ($('dlg').open) $('dlg').close(); drawResult(); }
+function finish() {
+  const k = att.ser; clearInterval(tick); att.done = true; draft = null; att.id = att.at = Date.now(); if (k?.out && Date.now() - k.out >= 2000) k.left++;
+  if (!k) record(paper.name, true); persist(); calc.hide(); if ($('dlg').open) $('dlg').close(); k ? sendMock() : drawResult();
+}
+
+/* ---------- test series: a ranked mock, marked on the server ---------- */
+function say(h, t, ...btns) { show('sent'); $('sentH').textContent = h; $('sentT').textContent = t; $('sentGo').innerHTML = btns.map(([b], i) => `<button type="button" class="b ${i ? 'white' : 'blue'} big" data-i="${i}">${b}</button>`).join(''); $('sentGo').onclick = e => { const i = e.target.dataset.i; if (i) btns[i][1](); }; }
+function leaveMock() { noPaper(); att = null; history.replaceState(null, '', location.pathname); dropText(); drawSetup(); show('setup'); ownPaper(); }
+async function openMock(id) {
+  const toList = () => location.href = 'series.html'; if (!LS.get('who')?.name) return toList();
+  say('Opening the mock', 'One moment…');
+  try {
+    const [l] = await Promise.all([MockKit.rpc('series_list', { p_secret: MockKit.who().secret }), MockKit.loadMaths()]), m = l.mocks.find(x => x.id === id);
+    if (!m) return say('This mock is not available', 'It may have been renamed or taken down.', ['See all mocks', toList]);
+    if (!m.open) return say('This mock has not opened yet', `It opens on ${MockKit.when(m.opens)}.`, ['See all mocks', toList]);
+    paper = { name: m.title, regions: {}, key: null, found: m.n, ser: { id, sid: '', title: m.title, cfg: { ...m.cfg, cand: LS.get('who').name }, nth: m.mine.going ? m.mine.tries - 1 : m.mine.tries, due: m.solutions && new Date(m.solutions) > new Date(l.now) ? MockKit.when(m.solutions) : '', closed: m.closed, qs: [] } };
+    calc.hide(); drawInstructions(); show('instr');
+  } catch (e) { say('The mock could not be opened', e.message, ['Try again', () => openMock(id)], ['See all mocks', toList]); }
+}
+async function beginMock() {
+  const k = paper.ser, who = MockKit.who(), b = $('begin'); b.disabled = true; b.textContent = 'Starting…';
+  try {
+    const r = await MockKit.rpc('series_start', { p_secret: who.secret, p_name: who.name, p_mock: k.id }), t = Date.now(), c = { ...r.cfg, cand: who.name, timer: true, auto: true };
+    Object.assign(k, { sid: r.sid, title: r.title, nth: r.nth - 1, qs: r.questions, cfg: c });
+    att = { cfg: c, cur: 0, ans: {}, vis: {}, mark: {}, time: {}, when: {}, left: c.minutes * 60 - r.gone, used: +r.gone, key: {}, done: false, ser: { sid: r.sid, seen: t, out: 0, left: 0 } };
+    if (!LS.set('mPaper', paper)) toast('This browser is not saving your progress. Do not close or reload this page.');
+    navigator.storage?.persist?.(); calc.reset(); enterExam();
+  } catch (e) { await ask(`<h2>The mock could not start</h2><p>${esc(e.message)}</p>`, [['', 'Close', 'blue']]); b.disabled = false; }
+  b.textContent = 'Proceed';
+}
+async function sendMock() {
+  say('Submitting your test', 'Your answers are being marked…');
+  try {
+    await MockKit.rpc('series_submit', { p_secret: MockKit.who().secret, p_sid: att.ser.sid, p_ans: att.ans, p_spent: att.time, p_saved: att.when || {}, p_away: att.ser.left });
+    att = null; LS.del('mAtt'); LS.del('mPaper'); location.href = `series.html#result=${paper.ser.id}`;      // att first, or leaving the page would save the sent test again
+  } catch (e) { say('Your test has not been sent yet', `${e.message} Your answers are saved on this device. To be ranked, they must be sent within 10 minutes of the end of the test.${e.told ? '' : ' Keep this page open: it sends them by itself when the connection returns.'}`, ['Send again', sendMock], e.told ? ['Discard this test', async () => { if (await ask('<h2>Discard this test?</h2><p>Your answers will be deleted from this device.</p>', [['', 'Keep it', 'white'], ['ok', 'Discard', 'orange']])) { LS.del('mAtt'); LS.del('mPaper'); leaveMock(); } }] : ['Not now', leaveMock]); }
+}
+addEventListener('online', () => { if (att?.ser && att.done && !$('sent').hidden) sendMock(); });      // the connection is back: send the waiting test at once
+/* A mock that was open when the page closed: its clock kept running. */
+async function resumeMock() {
+  const p = LS.get('mPaper'), a = LS.get('mAtt'); if (!p?.ser || !a?.ser || p.ser.sid !== a.ser.sid) return false;
+  await MockKit.loadMaths(); paper = p; att = a; if (a.done) { sendMock(); return true; }
+  const now = Date.now(), t = a.ser, gap = Math.max(0, now - t.seen) / 1000; a.left -= gap; a.used += gap; if (gap >= 5) t.left++; t.seen = now; t.out = 0; calc.reset();
+  if (a.left <= 0) finish(); else { enterExam(); toast('Welcome back. The clock kept running.'); }
+  return true;
+}
+$('qCrops').addEventListener('click', e => { const o = e.target.closest('[data-opt]'); if (o && !viewing && paper?.ser) { draft = o.dataset.opt; drawAns(); } });
 
 /* ---------- result ---------- */
 const optOf = k => { const u = String(k).toUpperCase(), a = 'ABCD'.indexOf(u); return a >= 0 && u ? a : /^[1-4]$/.test(u) ? +u - 1 : -1; };
@@ -410,7 +449,6 @@ function grade(i) {   // 'ok' | 'no' | 'skip' | 'nokey'
 }
 const shown = (i, v) => v === undefined ? '–' : isNum(i) ? v : att.cfg.labels[v];
 const keyShown = i => { const k = att.key[i]; if (k === undefined) return 'Key'; if (isNum(i)) return k; const o = optOf(k); return o < 0 ? 'Key' : att.cfg.labels[o]; };
-const fmtM = n => String(Math.round(n * 100) / 100).replace('-', '−');
 function summarise() {
   const N = count(), c = att.cfg, all = Array.from({ length: N }, (_, i) => grade(i)), keyed = Object.keys(att.key).filter(i => i < N).length;
   const tally = (a, n) => { const g = all.slice(a, a + n), f = x => g.filter(y => y === x).length, ok = f('ok'), no = f('no'); let t = 0; for (let i = a; i < a + n; i++) t += att.time[i] || 0; return { n, ok, no, att: n - f('skip'), marks: ok * c.pos - no * c.neg, t }; };
@@ -447,13 +485,9 @@ $('keyFile').addEventListener('change', async e => {
   try { const d = await openPdf(await f.arrayBuffer()), t = PaperParser.linesOf(await PaperParser.readPages(d)); if (!t.trim()) $('keyErr').textContent = 'That PDF is a scan with no readable text. Type or paste the key instead.'; else applyKey(PaperParser.parseKey(t)); }
   catch (er) { console.error(er); $('keyErr').textContent = 'That key file could not be opened.'; }
 });
-function backToSetup() { att = null; LS.del('att'); $('keyText').value = ''; $('keyErr').textContent = ''; $('resume').hidden = true; paperReady(); drawSetup(); show('setup'); }
-function paperReady() { if (!paper) return; drop.classList.add('has'); $('dropTitle').textContent = paper.name; $('dropSub').textContent = `${pdf.numPages} page${pdf.numPages > 1 ? 's' : ''}. Choose another file to replace it.`; $('found').hidden = false; }
+function backToSetup() { att = null; LS.del('att'); $('keyText').value = ''; $('keyErr').textContent = ''; $('resume').hidden = true; dropText(); drawSetup(); show('setup'); }
 $('rRetake').addEventListener('click', () => { cfg = structuredClone(att.cfg); backToSetup(); });
-$('rNew').addEventListener('click', () => {
-  backToSetup(); paper = pdf = null; pages = []; cache.clear(); LS.del('paper'); idb('readwrite', s => s.delete('pdf'));
-  drop.classList.remove('has'); $('found').hidden = true; $('dropTitle').textContent = 'Upload the question paper PDF'; $('dropSub').textContent = 'Click to choose a file, or drop it here. It stays on your device.';
-});
+$('rNew').addEventListener('click', () => { noPaper(); LS.del('paper'); idb('readwrite', s => s.delete('pdf')); backToSetup(); });
 
 /* ---------- score history: one summary per submitted test, newest first ---------- */
 const hist = () => { const h = LS.get('history'); return Array.isArray(h) ? h : []; };
@@ -526,14 +560,22 @@ let hW = innerWidth;   // phones fire resize while scrolling; only a new width n
 addEventListener('resize', () => { if (innerWidth === hW) return; hW = innerWidth; if (screen === 'history' && hist().length) drawTrend(hist().filter(e => (hPick === 'all' || e.exam === hPick) && scored(e))); });
 
 /* ---------- start, and pick up an unfinished test ---------- */
-drawSetup();
-(async () => {
+/* #mock=… starts a mock from the test series. Anything else is your own paper. */
+const mockId = () => location.hash.match(/^#mock=([a-z0-9-]+)$/)?.[1];
+function route() {
+  if (att && !att.done && screen === 'exam') return;      // the browser's Back button must not end a test
+  if (mockId()) openMock(mockId()); else if (paper?.ser || screen === 'sent') leaveMock();
+}
+addEventListener('hashchange', route);
+/* Your own paper from last time, and the test you left unfinished. */
+async function ownPaper() {
+  $('resume').hidden = true;
   const p = LS.get('paper'), a = LS.get('att'); if (!p) return;
   if (a && a.cfg && a.done && !a.id) { att = a; a.id = Date.now(); record(p.name, true); persist(); att = null; }   // a result saved before history existed
-  const my = loading, buf = await idb('readonly', s => s.get('pdf')); if (!buf || !buf.byteLength || my !== loading) return;
+  const my = ++loading, buf = await idb('readonly', s => s.get('pdf')); if (!buf || !buf.byteLength || my !== loading) return;
   try {
-    const d = await openPdf(buf), pg = await PaperParser.readPages(d); if (my !== loading) return;
-    pdf = d; pages = pg; paper = p; paperReady(); sums();
+    const d = await openPdf(buf), pg = await PaperParser.readPages(d); if (my !== loading || paper?.ser) return;
+    pdf = d; pages = pg; paper = p; dropText(); sums();
     if (a && a.cfg) {
       $('resumeText').textContent = a.done ? `Your last result for ${p.name} is saved.` : `You have an unfinished test: ${p.name}${a.cfg.timer ? `, ${hms(a.left)} left` : ''}. The clock stopped when you left.`;
       $('resumeGo').textContent = a.done ? 'See result' : 'Resume test'; $('resume').hidden = false;
@@ -541,5 +583,8 @@ drawSetup();
       $('resumeDrop').onclick = () => { $('resume').hidden = true; LS.del('att'); };
     }
   } catch (e) { console.error(e); }
-})();
+}
+drawSetup();
+if (LS.get('mAtt')?.ser) { say('Opening your mock', 'One moment…'); resumeMock().then(ok => { if (!ok) { LS.del('mAtt'); LS.del('mPaper'); route(); } }); }
+else if (mockId()) route(); else ownPaper();
 }

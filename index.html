@@ -17,7 +17,7 @@
 <meta property="og:image:alt" content="Mock exam screen with a question, question palette and scientific calculator">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="claude:search" content="A mock computer-based test for IAT, JEE Main and NEET practice. Upload a question paper PDF, choose 2 h, 2 h 30 min or 3 h, and answer in an NTA-style exam screen with a question palette, mark for review and an on-screen scientific calculator like the TCS iON one. Shows the score after you add an answer key. Unofficial.">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 
@@ -25,8 +25,9 @@
 <main id="setup" class="screen">
   <header class="top">
     <div><h1>CBT practice hall</h1><p>Sit your own question paper on an NTA-style exam screen.</p></div>
-    <span class="row"><button type="button" class="ghost" id="openHist">Score history</button><button type="button" class="ghost" id="tryCalc">Open calculator</button></span>
+    <span class="row"><button type="button" class="ghost" id="openHist">Score history</button><button type="button" class="ghost" id="tryCalc">Open calculator</button><a class="ghost" href="series.html">Test series</a></span>
   </header>
+  <div class="sbar" id="seriesBar" hidden><p><b>Ranked mock tests.</b> Take a full mock and see your rank among everyone who attempted it.</p><a class="b orange" href="series.html">Open the test series</a></div>
   <div class="resume" id="resume" hidden><p id="resumeText"></p><span><button type="button" class="b orange" id="resumeGo">Resume test</button> <button type="button" class="b white" id="resumeDrop">Discard</button></span></div>
   <div class="sgrid">
     <section class="paper" aria-labelledby="hPaper">
@@ -75,11 +76,12 @@
     <h2 id="hAbout">Free CBT mock tests from your own question papers</h2>
     <p>Turn a question paper PDF into a computer-based test. It suits IISER Aptitude Test (IAT), JEE Main and NEET practice, and any other paper you have as a PDF.</p>
     <div>
+      <section><h3>Take ranked mocks</h3><p>Sit a full mock from the test series, see your rank among everyone who attempted it, and find out where you lost marks. <a href="series.html">Open the test series</a>.</p></section>
       <section><h3>Practise on an exam-style screen</h3><p>Move between sections, save answers and mark questions for review, with a colour-coded question palette like the one in NTA computer-based tests.</p></section>
       <section><h3>Use the scientific calculator</h3><p>The on-screen calculator follows the TCS iON key layout and works by mouse only, so you can get used to it before exam day.</p></section>
       <section><h3>Set your time and see your score</h3><p>Choose 2 hours, 2 hours 30 minutes, 3 hours or your own time. Add the answer key afterwards for marks, accuracy and time per question, and follow your progress in your score history.</p></section>
     </div>
-    <p>There is no sign-up. Your PDF, answers and scores stay in your browser. Papers with selectable text are split into questions automatically; scanned papers show in full beside the answer options.</p>
+    <p>There is no sign-up. When you practise your own paper, the PDF, your answers and your scores stay in your browser. For ranked mocks, the name you choose, your answers and your times are saved online to build the ranking. Papers with selectable text are split into questions automatically; scanned papers show in full beside the answer options.</p>
   </section>
   <p class="foot">Independent practice tool. Not affiliated with or endorsed by NTA, TCS iON or the IISERs.</p>
 </main>
@@ -103,7 +105,7 @@
 
 <!-- 3. Instructions -->
 <main id="instr" class="screen" hidden>
-  <div class="ibar">General instructions</div>
+  <div class="ibar" id="ibar">General instructions</div>
   <div class="itext" id="itext"></div>
   <div class="ifoot">
     <label><input type="checkbox" id="agree"> I have read and understood the instructions, and I am ready to begin.</label>
@@ -155,6 +157,12 @@
   </div>
 </main>
 
+<!-- Test series: opening or sending a mock -->
+<main id="sent" class="screen" hidden>
+  <header class="top slim"><div><h1>Test series</h1></div></header>
+  <div role="status"><h2 id="sentH"></h2><p id="sentT"></p><div class="row" id="sentGo"></div></div>
+</main>
+
 <!-- 6. Score history -->
 <main id="history" class="screen" hidden>
   <header class="top slim"><div><h1>Score history</h1></div><button type="button" class="b orange" id="hBack">Back</button></header>
@@ -177,7 +185,10 @@
 
 <script src="vendor/pdf.min.js"></script>
 <script src="calculator.js"></script>
-<script src="parser.js"></script>
-<script src="app.js"></script>
+<script src="parser.js?v=2"></script>
+<script src="ui.js"></script>
+<script src="series-config.js"></script>
+<script src="mock.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
